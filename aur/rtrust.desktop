@@ -2,11 +2,12 @@
 Name=RtRust
 GenericName=Roblox Studio Launcher
 Comment=Ultra-Lightweight Roblox Studio Launcher & Resource Governor for Linux
-Exec=rtrust
+Exec=rtrust %u
 Icon=rtrust
 Terminal=false
 Type=Application
 Categories=Development;IDE;Game;
+MimeType=x-scheme-handler/roblox-studio;x-scheme-handler/roblox-studio-auth;x-scheme-handler/roblox-player;
 Keywords=roblox;studio;wine;dxvk;vulkan;
 StartupNotify=true
 StartupWMClass=rtrust

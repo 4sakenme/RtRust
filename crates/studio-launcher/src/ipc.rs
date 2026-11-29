@@ -162,7 +162,13 @@ async fn handle_client(stream: UnixStream) -> Result<()> {
             } else if trimmed.starts_with("roblox-studio:")
                 || trimmed.starts_with("roblox-studio-auth:")
             {
-                info!("Forwarding auth URL to Studio handler: {}", trimmed);
+                info!("Forwarding auth/protocol URL to Studio handler: {}", trimmed);
+                let url_owned = trimmed.to_string();
+                tokio::spawn(async move {
+                    if let Err(e) = crate::handle_protocol_uri(&url_owned).await {
+                        error!("Failed to handle forwarded Studio URI: {}", e);
+                    }
+                });
             }
         }
         line.clear();

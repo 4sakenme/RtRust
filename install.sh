@@ -133,12 +133,16 @@ Icon=rtrust
 Terminal=false
 Type=Application
 Categories=Game;Development;
-MimeType=x-scheme-handler/roblox-studio;x-scheme-handler/roblox-player;
+MimeType=x-scheme-handler/roblox-studio;x-scheme-handler/roblox-studio-auth;x-scheme-handler/roblox-player;
 StartupNotify=true
 EOF
 
 sudo update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 sudo gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+if command -v xdg-mime >/dev/null 2>&1; then
+  xdg-mime default rtrust.desktop x-scheme-handler/roblox-studio-auth || true
+  xdg-mime default rtrust.desktop x-scheme-handler/roblox-studio || true
+fi
 
 echo ""
 echo -e "${GREEN}=================================================="

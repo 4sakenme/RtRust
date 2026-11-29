@@ -32,9 +32,12 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    /// Direct authentication or protocol URI (e.g. roblox-studio://...)
+    /// Direct authentication or protocol URI (e.g. roblox-studio://... or roblox-studio-auth:/...)
     #[arg(short, long)]
     uri: Option<String>,
+
+    /// Positional URI or .rbxl/.rbxlx file passed by xdg-open (%u)
+    target: Option<String>,
 
     /// Target framerate limit
     #[arg(long)]
@@ -77,9 +80,27 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
 
+    let incoming_uri = cli.uri.or(cli.target);
+    if cli.command.is_none() {
+        if let Some(ref uri) = incoming_uri {
+            let lower = uri.to_ascii_lowercase();
+            if lower.starts_with("roblox-studio-auth:")
+                || lower.starts_with("roblox-studio:")
+                || lower.ends_with(".rbxl")
+                || lower.ends_with(".rbxlx")
+            {
+                let rt = tokio::runtime::Runtime::new()?;
+                rt.block_on(handle_protocol_uri(uri))?;
+                return Ok(());
+            }
+        }
+    }
+
     // If no command specified or `--gui` passed, launch the Game Launcher GUI!
     match cli.command {
         None | Some(Commands::Gui) => {
+            #[cfg(not(target_os = "windows"))]
+            ensure_xdg_protocol_handlers();
             launch_gui()?;
             return Ok(());
         }
@@ -105,6 +126,118 @@ fn main() -> Result<()> {
 
 fn launch_gui() -> Result<()> {
     gui::run_gui()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ensure_xdg_protocol_handlers() {
+    let _ = Command::new("xdg-mime")
+        .args([
+            "default",
+            "rtrust.desktop",
+            "x-scheme-handler/roblox-studio-auth",
+            "x-scheme-handler/roblox-studio",
+        ])
+        .output();
+}
+
+fn find_local_studio_exe(prefix_mgr: &PrefixManager) -> Option<std::path::PathBuf> {
+    let versions_dir = prefix_mgr.versions_dir();
+    let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(&versions_dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.join("RobloxStudioBeta.exe").exists())
+        .collect();
+    dirs.sort();
+    dirs.pop().map(|d| d.join("RobloxStudioBeta.exe"))
+}
+
+pub async fn handle_protocol_uri(uri: &str) -> Result<()> {
+    info!("Handling protocol/file URI: {}", uri);
+    let config = LauncherConfig::load();
+    let profile = HardwareProfile::detect();
+    let prefix_mgr = Arc::new(PrefixManager::new()?);
+
+    #[cfg(target_os = "windows")]
+    {
+        let studio_exe = if let Some(existing) = Installer::find_existing_studio_windows() {
+            existing
+        } else {
+            let installer = Installer::new(prefix_mgr.clone());
+            installer.ensure_latest_studio(&profile, &config).await?
+        };
+        let studio_dir = studio_exe.parent().context("Invalid studio exe path")?;
+        let mut cmd = Command::new(&studio_exe);
+        cmd.current_dir(studio_dir);
+        cmd.arg(uri);
+        let status = cmd
+            .status()
+            .context("Failed to execute native RobloxStudioBeta.exe")?;
+        info!("Protocol handler exited with status: {}", status);
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let studio_exe = if let Some(existing) = find_local_studio_exe(&prefix_mgr) {
+            existing
+        } else {
+            let installer = Installer::new(prefix_mgr.clone());
+            installer.ensure_latest_studio(&profile, &config).await?
+        };
+        let studio_dir = studio_exe.parent().context("Invalid studio exe path")?;
+
+        let wine_bin = if let Some(ref custom) = config.custom_runner_path {
+            let p = std::path::PathBuf::from(custom.trim());
+            if !custom.trim().is_empty() && p.exists() {
+                p
+            } else {
+                PrefixManager::get_wine_binary()
+            }
+        } else {
+            PrefixManager::get_wine_binary()
+        };
+
+        let mut cmd = Command::new(&wine_bin);
+        PrefixManager::setup_wine_env(&mut cmd, &wine_bin);
+        cmd.current_dir(studio_dir);
+        cmd.env("WINEPREFIX", &prefix_mgr.prefix_dir);
+        cmd.env("WINEDEBUG", "-all");
+        cmd.env("WINEFSYNC", "1");
+        cmd.env("WINEESYNC", "1");
+        cmd.env(
+            "WINEDLLOVERRIDES",
+            "winemenubuilder.exe=d;concrt140=n,b;msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;ucrtbase=n,b;vcruntime140=n,b;vcruntime140_1=n,b",
+        );
+        if config.force_xwayland_mouse {
+            cmd.env_remove("WAYLAND_DISPLAY");
+        }
+
+        let lower = uri.to_ascii_lowercase();
+        if lower.starts_with("roblox-studio-auth:") {
+            cmd.arg(&studio_exe);
+            cmd.arg(uri);
+        } else if lower.starts_with("roblox-studio:") {
+            if config.virtual_desktop {
+                cmd.args([
+                    "explorer",
+                    &format!("/desktop=Studio,{}", config.virtual_desktop_res),
+                ]);
+            }
+            cmd.arg(&studio_exe);
+            cmd.arg(uri);
+        } else {
+            let win_path = format!("Z:{}", uri.replace('/', "\\"));
+            cmd.arg(&studio_exe);
+            cmd.arg(win_path);
+        }
+
+        let status = cmd
+            .status()
+            .context("Failed to execute Wine process for Roblox Studio protocol URI")?;
+        info!("Studio protocol handler exited with status: {}", status);
+        Ok(())
+    }
 }
 
 async fn run_studio_cli(place_id: Option<u64>, target_fps: Option<u32>) -> Result<()> {
