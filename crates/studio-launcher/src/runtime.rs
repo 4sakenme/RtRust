@@ -264,7 +264,7 @@ impl SlimRuntimeManager {
     ) -> Command {
         #[cfg(target_os = "linux")]
         {
-            if cgroup_ram_gb > 0 && is_systemd_run_available() {
+            if cgroup_ram_gb >= 6 && is_systemd_run_available() {
                 let scope_name = format!("rtrust-studio-{}", std::process::id());
                 let memory_max = format!("{}G", cgroup_ram_gb);
                 let memory_high = format!("{}G", (cgroup_ram_gb * 85) / 100);

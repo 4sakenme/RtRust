@@ -1615,6 +1615,9 @@ async fn run_studio_session_linux(
     // Inject current FFlags for Studio
     let _ = crate::fflags::FFlagsGenerator::inject_settings(studio_dir, config);
 
+    // Ensure real DXVK is installed in the Wine prefix before launching Studio
+    let has_dxvk = prefix_mgr.ensure_dxvk_installed().unwrap_or(false);
+
     // Preserve genuine WebView2Loader for Studio Start Page
     let _ = Installer::safe_swap_webview2(studio_dir, false);
 
@@ -1700,15 +1703,25 @@ async fn run_studio_session_linux(
     cmd.current_dir(studio_dir);
     cmd.env("WINEPREFIX", &prefix_mgr.prefix_dir);
     cmd.env("WINEDEBUG", "-all");
-    cmd.env("WINEFSYNC", "1");
-    cmd.env("WINEESYNC", "1");
-    cmd.env(
-        "WINEDLLOVERRIDES",
-        "winemenubuilder.exe=d;concrt140=n,b;msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;ucrtbase=n,b;vcruntime140=n,b;vcruntime140_1=n,b",
-    );
+    if std::path::Path::new("/dev/ntsync").exists() {
+        cmd.env("WINENTSYNC", "1");
+    } else {
+        cmd.env("WINEFSYNC", "1");
+        cmd.env("WINEESYNC", "1");
+    }
+    let dll_overrides = if has_dxvk {
+        "d3d11=n,b;dxgi=n,b;d3d10core=n,b;d3d9=n,b;winemenubuilder.exe=d;concrt140=n,b;msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;ucrtbase=n,b;vcruntime140=n,b;vcruntime140_1=n,b"
+    } else {
+        "winemenubuilder.exe=d;concrt140=n,b;msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;ucrtbase=n,b;vcruntime140=n,b;vcruntime140_1=n,b"
+    };
+    cmd.env("WINEDLLOVERRIDES", dll_overrides);
     cmd.env("DXVK_HUD", "0");
+    cmd.env("DXVK_ASYNC", "1");
+    cmd.env("DXVK_GPLASYNCCACHE", "1");
+    cmd.env("DXVK_LOG_LEVEL", "none");
     cmd.env("DXVK_STATE_CACHE", "1");
     cmd.env("DXVK_STATE_CACHE_PATH", &cache_dir);
+    cmd.env("MESA_SHADER_CACHE_DISABLE", "false");
     cmd.env("ANV_ENABLE_PIPELINE_CACHE", "1");
     cmd.env("MESA_VK_WSI_PRESENT_MODE", "mailbox");
     cmd.env("QT_QPA_PLATFORM_PLUGIN_PATH", "Qt5/platforms");

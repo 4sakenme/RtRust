@@ -23,9 +23,9 @@ impl FFlagsGenerator {
             "FFlagDebugDisableTelemetry": "True",
             "FFlagEnableAnalyticsEvents": "False",
 
-            // 3D Viewport Throttling (Saves massive CPU/GPU when editing scripts or alt-tabbed)
+            // 3D Viewport Throttling (avoid freezing Playtest when Assistant/Explorer focused)
             "FFlagStudioThrottle3DViewWhenInactive": if cfg.throttle_3d_inactive { "True" } else { "False" },
-            "FIntStudio3DViewThrottleFPS": 15,
+            "FIntStudio3DViewThrottleFPS": 30,
             "FFlagStudioThrottlingEnabled": if cfg.throttle_3d_inactive { "True" } else { "False" },
 
             // Graphics performance optimizations
@@ -50,8 +50,8 @@ impl FFlagsGenerator {
             "FIntMeshContentProviderThreadCount": 4,
             "FIntMeshContentProviderPreloadThreadCount": 2,
 
-            // Texture streaming memory budget
-            "FIntTextureStreamingMemoryLimitMB": cfg.texture_memory_mb,
+            // Texture streaming memory budget (minimum 512 MB so Studio never thrashes)
+            "FIntTextureStreamingMemoryLimitMB": cfg.texture_memory_mb.max(512),
         });
 
         let obj = settings.as_object_mut().unwrap();
@@ -75,15 +75,13 @@ impl FFlagsGenerator {
             obj.insert("FFlagDebugForcePastLighting".to_string(), json!("True"));
         }
 
-        // 3. Disable procedural terrain grass blade vertex generation
+        // 3. Disable procedural terrain grass blade vertex generation (keep TerrainArraySliceSize default to avoid Terrain TextureArray hang)
         if cfg.disable_grass {
             obj.insert("FIntFRMMaxGrassDistance".to_string(), json!(0));
-            obj.insert("FIntTerrainArraySliceSize".to_string(), json!(4));
         }
 
         // 4. Viewport target and compute shader culling
         obj.insert("DFIntStudioViewportTargetFps".to_string(), json!(cfg.target_fps));
-        obj.insert("FFlagStudioLowFpsMode".to_string(), json!("True"));
         obj.insert("FFlagFastGPULightCulling3".to_string(), json!("True"));
         obj.insert("FFlagFastGPUBoundingBox".to_string(), json!("True"));
 
@@ -108,11 +106,13 @@ impl FFlagsGenerator {
                 obj.insert("FFlagDebugGraphicsPreferOpenGL".to_string(), json!("True"));
                 obj.insert("FFlagDebugGraphicsDisableDirect3D11".to_string(), json!("True"));
             }
-            "dx11" | "vulkan" => {
+            "vulkan" => {
                 obj.insert("FFlagDebugGraphicsDisableDirect3D11".to_string(), json!("False"));
+                obj.insert("FFlagDebugGraphicsPreferVulkan".to_string(), json!("True"));
             }
             _ => {
                 obj.insert("FFlagDebugGraphicsDisableDirect3D11".to_string(), json!("False"));
+                obj.insert("FFlagDebugGraphicsPreferD3D11".to_string(), json!("True"));
             }
         }
 

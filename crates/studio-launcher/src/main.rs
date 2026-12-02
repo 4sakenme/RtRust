@@ -198,17 +198,27 @@ pub async fn handle_protocol_uri(uri: &str) -> Result<()> {
             PrefixManager::get_wine_binary()
         };
 
+        let has_dxvk = prefix_mgr.ensure_dxvk_installed().unwrap_or(false);
         let mut cmd = Command::new(&wine_bin);
         PrefixManager::setup_wine_env(&mut cmd, &wine_bin);
         cmd.current_dir(studio_dir);
         cmd.env("WINEPREFIX", &prefix_mgr.prefix_dir);
         cmd.env("WINEDEBUG", "-all");
-        cmd.env("WINEFSYNC", "1");
-        cmd.env("WINEESYNC", "1");
-        cmd.env(
-            "WINEDLLOVERRIDES",
-            "winemenubuilder.exe=d;concrt140=n,b;msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;ucrtbase=n,b;vcruntime140=n,b;vcruntime140_1=n,b",
-        );
+        if std::path::Path::new("/dev/ntsync").exists() {
+            cmd.env("WINENTSYNC", "1");
+        } else {
+            cmd.env("WINEFSYNC", "1");
+            cmd.env("WINEESYNC", "1");
+        }
+        let dll_overrides = if has_dxvk {
+            "d3d11=n,b;dxgi=n,b;d3d10core=n,b;d3d9=n,b;winemenubuilder.exe=d;concrt140=n,b;msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;ucrtbase=n,b;vcruntime140=n,b;vcruntime140_1=n,b"
+        } else {
+            "winemenubuilder.exe=d;concrt140=n,b;msvcp140=n,b;msvcp140_1=n,b;msvcp140_2=n,b;ucrtbase=n,b;vcruntime140=n,b;vcruntime140_1=n,b"
+        };
+        cmd.env("WINEDLLOVERRIDES", dll_overrides);
+        cmd.env("DXVK_ASYNC", "1");
+        cmd.env("DXVK_GPLASYNCCACHE", "1");
+        cmd.env("DXVK_LOG_LEVEL", "none");
         if config.force_xwayland_mouse {
             cmd.env_remove("WAYLAND_DISPLAY");
         }
